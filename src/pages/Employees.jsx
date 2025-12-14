@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, UserCheck, UserX, Shield, AlertCircle, X } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Plus, Edit2, Trash2, UserCheck, UserX, Shield, AlertCircle, X, Search } from 'lucide-react';
 
 // API Configuration
 const API_BASE_URL = 'http://127.0.0.1:8000';
 
-// Token Manager (import from your Login component)
+// Token Manager
 const TokenManager = {
   getToken: () => sessionStorage.getItem('auth_token'),
   getAuthHeaders: () => ({
@@ -21,7 +21,7 @@ const TokenManager = {
       },
     });
     if (response.status === 401) {
-      TokenManager.removeToken();
+      sessionStorage.removeItem('auth_token');
       window.location.href = '/login';
     }
     return response;
@@ -95,6 +95,7 @@ const Employees = () => {
   const [showModal, setShowModal] = useState(false);
   const [showRolesModal, setShowRolesModal] = useState(false);
   const [editMode, setEditMode] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
   const [currentEmployee, setCurrentEmployee] = useState({
     first_name: '',
     last_name: '',
@@ -112,44 +113,55 @@ const Employees = () => {
   const [editRoleMode, setEditRoleMode] = useState(false);
   const [currentRole, setCurrentRole] = useState({ name: '', description: '' });
 
-  // Fetch Employees
-  const fetchEmployees = async () => {
+  // Fetch all data in parallel
+  const fetchAllData = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const response = await TokenManager.authenticatedFetch(`${API_BASE_URL}/api/users`);
-      const data = await response.json();
-      
-      if (response.ok) {
-        setEmployees(data.users || []);
+      const [employeesResponse, rolesResponse] = await Promise.all([
+        TokenManager.authenticatedFetch(`${API_BASE_URL}/api/users`),
+        TokenManager.authenticatedFetch(`${API_BASE_URL}/api/roles`)
+      ]);
+
+      const employeesData = await employeesResponse.json();
+      const rolesData = await rolesResponse.json();
+
+      if (employeesResponse.ok) {
+        setEmployees(employeesData.users || []);
       } else {
-        setError(data.message || 'Failed to fetch employees');
+        setError(employeesData.message || 'Failed to fetch employees');
       }
+
+      if (rolesResponse.ok) {
+        setRoles(rolesData.roles || []);
+      }
+
     } catch (err) {
-      setError('Error fetching employees: ' + err.message);
+      setError('Error fetching data: ' + err.message);
     } finally {
       setLoading(false);
     }
-  };
-
-  // Fetch Roles
-  const fetchRoles = async () => {
-    try {
-      const response = await TokenManager.authenticatedFetch(`${API_BASE_URL}/api/roles`);
-      const data = await response.json();
-      
-      if (response.ok) {
-        setRoles(data.roles || []);
-      }
-    } catch (err) {
-      console.error('Error fetching roles:', err);
-    }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchEmployees();
-    fetchRoles();
-  }, []);
+    fetchAllData();
+  }, [fetchAllData]);
+
+  // Filter employees based on search term
+  const filteredEmployees = useMemo(() => {
+    if (!searchTerm) return employees;
+    
+    const lowercasedSearch = searchTerm.toLowerCase();
+    return employees.filter(employee => 
+      employee.first_name.toLowerCase().includes(lowercasedSearch) ||
+      employee.last_name.toLowerCase().includes(lowercasedSearch) ||
+      employee.email.toLowerCase().includes(lowercasedSearch) ||
+      employee.mobile.toLowerCase().includes(lowercasedSearch) ||
+      employee.role.toLowerCase().includes(lowercasedSearch) ||
+      employee.status.toLowerCase().includes(lowercasedSearch) ||
+      (employee.address && employee.address.toLowerCase().includes(lowercasedSearch))
+    );
+  }, [employees, searchTerm]);
 
   // Employee CRUD Operations
   const handleAddEmployee = () => {
@@ -186,6 +198,32 @@ const Employees = () => {
   };
 
   const handleSaveEmployee = async () => {
+    // Validation
+    if (!currentEmployee.first_name.trim()) {
+      setError('First name is required');
+      return;
+    }
+
+    if (!currentEmployee.last_name.trim()) {
+      setError('Last name is required');
+      return;
+    }
+
+    if (!currentEmployee.email.trim()) {
+      setError('Email is required');
+      return;
+    }
+
+    if (!editMode && !currentEmployee.password) {
+      setError('Password is required for new employees');
+      return;
+    }
+
+    if (!editMode && currentEmployee.password !== currentEmployee.password_confirmation) {
+      setError('Passwords do not match');
+      return;
+    }
+
     setLoading(true);
     setError('');
 
@@ -197,10 +235,19 @@ const Employees = () => {
       const method = editMode ? 'PUT' : 'POST';
       
       // Don't send password fields if they're empty during edit
-      const payload = { ...currentEmployee };
-      if (editMode && !payload.password) {
-        delete payload.password;
-        delete payload.password_confirmation;
+      const payload = { 
+        first_name: currentEmployee.first_name.trim(),
+        last_name: currentEmployee.last_name.trim(),
+        mobile: currentEmployee.mobile.trim(),
+        address: currentEmployee.address.trim(),
+        email: currentEmployee.email.trim(),
+        role: currentEmployee.role,
+        status: currentEmployee.status
+      };
+
+      if (!editMode || currentEmployee.password) {
+        payload.password = currentEmployee.password;
+        payload.password_confirmation = currentEmployee.password_confirmation;
       }
 
       const response = await TokenManager.authenticatedFetch(url, {
@@ -212,7 +259,7 @@ const Employees = () => {
 
       if (response.ok) {
         setShowModal(false);
-        fetchEmployees();
+        fetchAllData();
         setError('');
       } else {
         setError(data.message || 'Failed to save employee');
@@ -233,7 +280,7 @@ const Employees = () => {
       });
 
       if (response.ok) {
-        fetchEmployees();
+        fetchAllData();
       } else {
         const data = await response.json();
         alert(data.message || 'Failed to delete employee');
@@ -257,6 +304,11 @@ const Employees = () => {
   };
 
   const handleSaveRole = async () => {
+    if (!currentRole.name.trim()) {
+      alert('Role name is required');
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -269,8 +321,8 @@ const Employees = () => {
       const response = await TokenManager.authenticatedFetch(url, {
         method: method,
         body: JSON.stringify({
-          name: currentRole.name,
-          description: currentRole.description
+          name: currentRole.name.trim(),
+          description: currentRole.description?.trim() || ''
         })
       });
 
@@ -278,7 +330,7 @@ const Employees = () => {
 
       if (response.ok) {
         setShowRoleFormModal(false);
-        fetchRoles();
+        fetchAllData();
       } else {
         alert(data.message || 'Failed to save role');
       }
@@ -298,7 +350,7 @@ const Employees = () => {
       });
 
       if (response.ok) {
-        fetchRoles();
+        fetchAllData();
       } else {
         const data = await response.json();
         alert(data.message || 'Failed to delete role');
@@ -306,6 +358,20 @@ const Employees = () => {
     } catch (err) {
       alert('Error deleting role: ' + err.message);
     }
+  };
+
+  // Clear error when modal opens/closes
+  const handleModalClose = () => {
+    setShowModal(false);
+    setError('');
+  };
+
+  const handleRolesModalClose = () => {
+    setShowRolesModal(false);
+  };
+
+  const handleRoleFormModalClose = () => {
+    setShowRoleFormModal(false);
   };
 
   return (
@@ -380,6 +446,39 @@ const Employees = () => {
         </div>
       )}
 
+      {/* Search Bar */}
+      <div style={{
+        background: 'white',
+        borderRadius: '12px',
+        padding: '20px',
+        marginBottom: '24px',
+        border: '1px solid #e5e7eb'
+      }}>
+        <div style={{ position: 'relative' }}>
+          <Search size={18} style={{ 
+            position: 'absolute', 
+            left: '16px', 
+            top: '50%', 
+            transform: 'translateY(-50%)', 
+            color: '#9ca3af' 
+          }} />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search employees by name, email, mobile, role, or status..."
+            style={{
+              width: '100%',
+              padding: '12px 16px 12px 44px',
+              border: '1px solid #e5e7eb',
+              borderRadius: '8px',
+              fontSize: '14px',
+              minHeight: '48px'
+            }}
+          />
+        </div>
+      </div>
+
       <div style={{
         background: 'white',
         borderRadius: '12px',
@@ -391,9 +490,9 @@ const Employees = () => {
           <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
             Loading employees...
           </div>
-        ) : employees.length === 0 ? (
+        ) : filteredEmployees.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
-            No employees found. Add your first employee!
+            {searchTerm ? 'No employees found matching your search.' : 'No employees found. Add your first employee!'}
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
@@ -409,7 +508,7 @@ const Employees = () => {
                 </tr>
               </thead>
               <tbody>
-                {employees.map((employee) => (
+                {filteredEmployees.map((employee) => (
                   <tr key={employee.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
                     <td style={{ padding: '16px', fontWeight: '600', color: '#1f2937' }}>
                       {employee.first_name} {employee.last_name}
@@ -419,13 +518,16 @@ const Employees = () => {
                     <td style={{ padding: '16px' }}>
                       <span style={{
                         padding: '4px 12px',
-                        background: employee.role === 'admin' ? '#dbeafe' : '#f3f4f6',
-                        color: employee.role === 'admin' ? '#1e40af' : '#374151',
+                        background: employee.role === 'admin' ? '#dbeafe' : 
+                                   employee.role === 'manager' ? '#f0f9ff' : '#f3f4f6',
+                        color: employee.role === 'admin' ? '#1e40af' : 
+                              employee.role === 'manager' ? '#0369a1' : '#374151',
                         borderRadius: '6px',
                         fontSize: '13px',
-                        fontWeight: '600'
+                        fontWeight: '600',
+                        textTransform: 'capitalize'
                       }}>
-                        {employee.role.toUpperCase()}
+                        {employee.role}
                       </span>
                     </td>
                     <td style={{ padding: '16px' }}>
@@ -484,12 +586,12 @@ const Employees = () => {
       {/* Employee Form Modal */}
       <Modal
         show={showModal}
-        onClose={() => setShowModal(false)}
+        onClose={handleModalClose}
         title={editMode ? 'Edit Employee' : 'Add New Employee'}
       >
         <div style={{ marginBottom: '16px' }}>
           <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: '600' }}>
-            First Name
+            First Name *
           </label>
           <input
             type="text"
@@ -508,7 +610,7 @@ const Employees = () => {
 
         <div style={{ marginBottom: '16px' }}>
           <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: '600' }}>
-            Last Name
+            Last Name *
           </label>
           <input
             type="text"
@@ -527,7 +629,7 @@ const Employees = () => {
 
         <div style={{ marginBottom: '16px' }}>
           <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: '600' }}>
-            Email
+            Email *
           </label>
           <input
             type="email"
@@ -598,7 +700,7 @@ const Employees = () => {
             }}
           >
             {roles.length === 0 ? (
-              <option value="">No roles available</option>
+              <option value="user">User</option>
             ) : (
               roles.map((role) => (
                 <option key={role.id} value={role.name}>
@@ -633,7 +735,7 @@ const Employees = () => {
           <>
             <div style={{ marginBottom: '16px' }}>
               <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: '600' }}>
-                Password
+                Password *
               </label>
               <input
                 type="password"
@@ -652,7 +754,7 @@ const Employees = () => {
 
             <div style={{ marginBottom: '24px' }}>
               <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: '600' }}>
-                Confirm Password
+                Confirm Password *
               </label>
               <input
                 type="password"
@@ -690,7 +792,7 @@ const Employees = () => {
             {loading ? 'Saving...' : (editMode ? 'Update' : 'Add') + ' Employee'}
           </button>
           <button
-            onClick={() => setShowModal(false)}
+            onClick={handleModalClose}
             style={{
               flex: 1,
               padding: '12px',
@@ -711,7 +813,7 @@ const Employees = () => {
       {/* Roles Management Modal */}
       <Modal
         show={showRolesModal}
-        onClose={() => setShowRolesModal(false)}
+        onClose={handleRolesModalClose}
         title="Manage Roles"
       >
         <button
@@ -802,12 +904,12 @@ const Employees = () => {
       {/* Role Form Modal */}
       <Modal
         show={showRoleFormModal}
-        onClose={() => setShowRoleFormModal(false)}
+        onClose={handleRoleFormModalClose}
         title={editRoleMode ? 'Edit Role' : 'Add New Role'}
       >
         <div style={{ marginBottom: '16px' }}>
           <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: '600' }}>
-            Role Name
+            Role Name *
           </label>
           <input
             type="text"
@@ -862,7 +964,7 @@ const Employees = () => {
             {loading ? 'Saving...' : (editRoleMode ? 'Update' : 'Add') + ' Role'}
           </button>
           <button
-            onClick={() => setShowRoleFormModal(false)}
+            onClick={handleRoleFormModalClose}
             style={{
               flex: 1,
               padding: '12px',

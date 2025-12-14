@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, AlertCircle, X, Phone, Mail, MapPin } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Plus, Edit2, Trash2, AlertCircle, X, Phone, Mail, MapPin, Search, Building, User } from 'lucide-react';
 
 // API Configuration
 const API_BASE_URL = 'http://127.0.0.1:8000';
@@ -21,7 +21,7 @@ const TokenManager = {
       },
     });
     if (response.status === 401) {
-      TokenManager.removeToken();
+      sessionStorage.removeItem('auth_token');
       window.location.href = '/login';
     }
     return response;
@@ -93,6 +93,8 @@ const Suppliers = () => {
   const [error, setError] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editMode, setEditMode] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  
   const [currentSupplier, setCurrentSupplier] = useState({
     name: '',
     business_name: '',
@@ -102,7 +104,7 @@ const Suppliers = () => {
     notes: ''
   });
 
-  const fetchSuppliers = async () => {
+  const fetchSuppliers = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -119,13 +121,26 @@ const Suppliers = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchSuppliers();
-  }, []);
+  }, [fetchSuppliers]);
 
-  const handleAddSupplier = () => {
+  // Filter suppliers based on search term
+  const filteredSuppliers = useMemo(() => {
+    if (!searchTerm) return suppliers;
+    
+    return suppliers.filter(supplier => 
+      supplier.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      supplier.business_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      supplier.contact_email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      supplier.contact_phone.includes(searchTerm) ||
+      (supplier.address && supplier.address.toLowerCase().includes(searchTerm.toLowerCase()))
+    );
+  }, [suppliers, searchTerm]);
+
+  const handleAddSupplier = useCallback(() => {
     setEditMode(false);
     setCurrentSupplier({
       name: '',
@@ -136,9 +151,9 @@ const Suppliers = () => {
       notes: ''
     });
     setShowModal(true);
-  };
+  }, []);
 
-  const handleEditSupplier = (supplier) => {
+  const handleEditSupplier = useCallback((supplier) => {
     setEditMode(true);
     setCurrentSupplier({
       id: supplier.id,
@@ -150,9 +165,9 @@ const Suppliers = () => {
       notes: supplier.notes || ''
     });
     setShowModal(true);
-  };
+  }, []);
 
-  const handleSaveSupplier = async () => {
+  const handleSaveSupplier = useCallback(async () => {
     setLoading(true);
     setError('');
 
@@ -182,9 +197,9 @@ const Suppliers = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentSupplier, editMode, fetchSuppliers]);
 
-  const handleDeleteSupplier = async (id) => {
+  const handleDeleteSupplier = useCallback(async (id) => {
     if (!window.confirm('Are you sure you want to delete this supplier?')) return;
 
     try {
@@ -202,7 +217,16 @@ const Suppliers = () => {
     } catch (err) {
       alert('Error deleting supplier: ' + err.message);
     }
-  };
+  }, [fetchSuppliers]);
+
+  // Statistics
+  const stats = useMemo(() => {
+    const totalSuppliers = suppliers.length;
+    const suppliersWithEmail = suppliers.filter(s => s.contact_email).length;
+    const suppliersWithAddress = suppliers.filter(s => s.address).length;
+    
+    return { totalSuppliers, suppliersWithEmail, suppliersWithAddress };
+  }, [suppliers]);
 
   return (
     <div>
@@ -254,6 +278,91 @@ const Suppliers = () => {
         </div>
       )}
 
+      {/* Search Bar */}
+      <div style={{
+        background: 'white',
+        borderRadius: '12px',
+        padding: '20px',
+        marginBottom: '24px',
+        border: '1px solid #e5e7eb'
+      }}>
+        <div style={{ position: 'relative' }}>
+          <Search size={18} style={{ 
+            position: 'absolute', 
+            left: '16px', 
+            top: '50%', 
+            transform: 'translateY(-50%)', 
+            color: '#9ca3af' 
+          }} />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search suppliers by name, business, email, phone, or address..."
+            style={{
+              width: '100%',
+              padding: '12px 16px 12px 44px',
+              border: '1px solid #e5e7eb',
+              borderRadius: '8px',
+              fontSize: '14px',
+              minHeight: '48px'
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Quick Stats */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+        gap: '16px',
+        marginBottom: '24px'
+      }}>
+        <div style={{
+          background: 'white',
+          padding: '20px',
+          borderRadius: '12px',
+          border: '1px solid #e5e7eb',
+          textAlign: 'center'
+        }}>
+          <div style={{ fontSize: '24px', fontWeight: '700', color: '#1f2937' }}>
+            {stats.totalSuppliers}
+          </div>
+          <div style={{ fontSize: '14px', color: '#6b7280' }}>Total Suppliers</div>
+        </div>
+        <div style={{
+          background: 'white',
+          padding: '20px',
+          borderRadius: '12px',
+          border: '1px solid #e5e7eb',
+          textAlign: 'center'
+        }}>
+          <div style={{ fontSize: '24px', fontWeight: '700', color: '#059669' }}>
+            {stats.suppliersWithEmail}
+          </div>
+          <div style={{ fontSize: '14px', color: '#6b7280' }}>With Email</div>
+        </div>
+        <div style={{
+          background: 'white',
+          padding: '20px',
+          borderRadius: '12px',
+          border: '1px solid #e5e7eb',
+          textAlign: 'center'
+        }}>
+          <div style={{ fontSize: '24px', fontWeight: '700', color: '#3b82f6' }}>
+            {stats.suppliersWithAddress}
+          </div>
+          <div style={{ fontSize: '14px', color: '#6b7280' }}>With Address</div>
+        </div>
+      </div>
+
+      {/* Results Count */}
+      <div style={{ marginBottom: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ color: '#6b7280', fontSize: '14px' }}>
+          Showing {filteredSuppliers.length} of {suppliers.length} suppliers
+        </div>
+      </div>
+
       <div style={{
         background: 'white',
         borderRadius: '12px',
@@ -265,9 +374,9 @@ const Suppliers = () => {
           <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
             Loading suppliers...
           </div>
-        ) : suppliers.length === 0 ? (
+        ) : filteredSuppliers.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
-            No suppliers found. Add your first supplier!
+            {searchTerm ? 'No suppliers found matching your search.' : 'No suppliers found. Add your first supplier!'}
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
@@ -283,13 +392,19 @@ const Suppliers = () => {
                 </tr>
               </thead>
               <tbody>
-                {suppliers.map((supplier) => (
+                {filteredSuppliers.map((supplier) => (
                   <tr key={supplier.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
                     <td style={{ padding: '16px', fontWeight: '600', color: '#1f2937' }}>
-                      {supplier.name}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <User size={16} color="#6b7280" />
+                        {supplier.name}
+                      </div>
                     </td>
                     <td style={{ padding: '16px', color: '#6b7280' }}>
-                      {supplier.business_name}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Building size={16} color="#6b7280" />
+                        {supplier.business_name}
+                      </div>
                     </td>
                     <td style={{ padding: '16px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#6b7280' }}>

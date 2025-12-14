@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, AlertCircle, X, Package, DollarSign } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Plus, Edit2, Trash2, AlertCircle, X, Package, DollarSign, Search } from 'lucide-react';
 
 const API_BASE_URL = 'http://127.0.0.1:8000';
 
@@ -92,6 +92,7 @@ const StockEntries = () => {
   const [error, setError] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editMode, setEditMode] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
   const [currentEntry, setCurrentEntry] = useState({
     ingredient_id: '',
     supplier_id: '',
@@ -100,54 +101,60 @@ const StockEntries = () => {
     cost_price: ''
   });
 
-  const fetchStockEntries = async () => {
+  // Fetch all data in parallel
+  const fetchAllData = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const response = await TokenManager.authenticatedFetch(`${API_BASE_URL}/api/stock-entries`);
-      const data = await response.json();
-      
-      if (response.ok) {
-        setStockEntries(data.stock_entries || []);
+      const [stockResponse, ingredientsResponse, suppliersResponse] = await Promise.all([
+        TokenManager.authenticatedFetch(`${API_BASE_URL}/api/stock-entries`),
+        TokenManager.authenticatedFetch(`${API_BASE_URL}/api/ingredients`),
+        TokenManager.authenticatedFetch(`${API_BASE_URL}/api/suppliers`)
+      ]);
+
+      const stockData = await stockResponse.json();
+      const ingredientsData = await ingredientsResponse.json();
+      const suppliersData = await suppliersResponse.json();
+
+      if (stockResponse.ok) {
+        setStockEntries(stockData.stock_entries || []);
       } else {
-        setError(data.message || 'Failed to fetch stock entries');
+        setError(stockData.message || 'Failed to fetch stock entries');
       }
+
+      if (ingredientsResponse.ok) {
+        setIngredients(ingredientsData.ingredients || []);
+      }
+
+      if (suppliersResponse.ok) {
+        setSuppliers(suppliersData.suppliers || []);
+      }
+
     } catch (err) {
-      setError('Error fetching stock entries: ' + err.message);
+      setError('Error fetching data: ' + err.message);
     } finally {
       setLoading(false);
     }
-  };
-
-  const fetchIngredients = async () => {
-    try {
-      const response = await TokenManager.authenticatedFetch(`${API_BASE_URL}/api/ingredients`);
-      const data = await response.json();
-      if (response.ok) {
-        setIngredients(data.ingredients || []);
-      }
-    } catch (err) {
-      console.error('Error fetching ingredients:', err);
-    }
-  };
-
-  const fetchSuppliers = async () => {
-    try {
-      const response = await TokenManager.authenticatedFetch(`${API_BASE_URL}/api/suppliers`);
-      const data = await response.json();
-      if (response.ok) {
-        setSuppliers(data.suppliers || []);
-      }
-    } catch (err) {
-      console.error('Error fetching suppliers:', err);
-    }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchStockEntries();
-    fetchIngredients();
-    fetchSuppliers();
-  }, []);
+    fetchAllData();
+  }, [fetchAllData]);
+
+  // Filter stock entries based on search term
+  const filteredStockEntries = useMemo(() => {
+    if (!searchTerm) return stockEntries;
+    
+    const lowercasedSearch = searchTerm.toLowerCase();
+    return stockEntries.filter(entry => 
+      entry.ingredient.name.toLowerCase().includes(lowercasedSearch) ||
+      entry.supplier.name.toLowerCase().includes(lowercasedSearch) ||
+      entry.supplier.business_name.toLowerCase().includes(lowercasedSearch) ||
+      entry.messure_unit.toLowerCase().includes(lowercasedSearch) ||
+      entry.cost_price.toString().includes(searchTerm) ||
+      entry.quantity_added.toString().includes(searchTerm)
+    );
+  }, [stockEntries, searchTerm]);
 
   const handleAddEntry = () => {
     setEditMode(false);
@@ -176,7 +183,6 @@ const StockEntries = () => {
 
   const updateIngredientQuantity = async (ingredientId, quantityAdded, operation = 'add') => {
     try {
-      // First, get the current ingredient details
       const ingredientResponse = await TokenManager.authenticatedFetch(`${API_BASE_URL}/api/ingredients/${ingredientId}`);
       const ingredientData = await ingredientResponse.json();
       
@@ -192,11 +198,9 @@ const StockEntries = () => {
       } else if (operation === 'subtract') {
         newQuantity = parseFloat(currentIngredient.quantity) - parseFloat(quantityAdded);
       } else if (operation === 'update') {
-        // For edit operations, we need the old quantity to calculate the difference
         newQuantity = parseFloat(currentIngredient.quantity);
       }
 
-      // Update the ingredient quantity
       const updateResponse = await TokenManager.authenticatedFetch(`${API_BASE_URL}/api/ingredients/${ingredientId}`, {
         method: 'PUT',
         body: JSON.stringify({
@@ -221,7 +225,6 @@ const StockEntries = () => {
   };
 
   const handleSaveEntry = async () => {
-    // Validation
     if (!currentEntry.ingredient_id || !currentEntry.supplier_id || 
         !currentEntry.quantity_added || !currentEntry.messure_unit || 
         !currentEntry.cost_price) {
@@ -249,9 +252,7 @@ const StockEntries = () => {
       
       const method = editMode ? 'PUT' : 'POST';
 
-      // For edit operations, we need to handle quantity adjustments
       if (editMode) {
-        // Get the original entry to calculate quantity difference
         const originalResponse = await TokenManager.authenticatedFetch(`${API_BASE_URL}/api/stock-entries/${currentEntry.id}`);
         const originalData = await originalResponse.json();
         
@@ -260,7 +261,6 @@ const StockEntries = () => {
           const quantityDifference = parseFloat(currentEntry.quantity_added) - parseFloat(originalEntry.quantity_added);
           
           if (quantityDifference !== 0) {
-            // Update ingredient quantity based on the difference
             await updateIngredientQuantity(
               currentEntry.ingredient_id, 
               Math.abs(quantityDifference), 
@@ -284,7 +284,6 @@ const StockEntries = () => {
       const data = await response.json();
 
       if (response.ok) {
-        // For new entries, update the ingredient quantity
         if (!editMode) {
           await updateIngredientQuantity(
             currentEntry.ingredient_id, 
@@ -294,8 +293,7 @@ const StockEntries = () => {
         }
 
         setShowModal(false);
-        // Refresh both stock entries and ingredients to show updated quantities
-        await Promise.all([fetchStockEntries(), fetchIngredients()]);
+        await fetchAllData();
         setError('');
       } else {
         setError(data.message || 'Failed to save stock entry');
@@ -311,7 +309,6 @@ const StockEntries = () => {
     if (!window.confirm('Are you sure you want to delete this stock entry? This will also reduce the ingredient quantity.')) return;
 
     try {
-      // First get the entry details to know how much quantity to subtract
       const entryResponse = await TokenManager.authenticatedFetch(`${API_BASE_URL}/api/stock-entries/${id}`);
       const entryData = await entryResponse.json();
       
@@ -322,21 +319,18 @@ const StockEntries = () => {
 
       const entry = entryData.stock_entry;
 
-      // Subtract the quantity from the ingredient
       await updateIngredientQuantity(
         entry.ingredient.id, 
         entry.quantity_added, 
         'subtract'
       );
 
-      // Now delete the stock entry
       const response = await TokenManager.authenticatedFetch(`${API_BASE_URL}/api/stock-entries/${id}`, {
         method: 'DELETE'
       });
 
       if (response.ok) {
-        // Refresh both stock entries and ingredients
-        await Promise.all([fetchStockEntries(), fetchIngredients()]);
+        await fetchAllData();
       } else {
         const data = await response.json();
         alert(data.message || 'Failed to delete stock entry');
@@ -356,7 +350,6 @@ const StockEntries = () => {
     });
   };
 
-  // Get current ingredient quantity for selected ingredient
   const getCurrentIngredientQuantity = () => {
     if (!currentEntry.ingredient_id) return null;
     const ingredient = ingredients.find(ing => ing.id === parseInt(currentEntry.ingredient_id));
@@ -413,6 +406,39 @@ const StockEntries = () => {
         </div>
       )}
 
+      {/* Search Bar */}
+      <div style={{
+        background: 'white',
+        borderRadius: '12px',
+        padding: '20px',
+        marginBottom: '24px',
+        border: '1px solid #e5e7eb'
+      }}>
+        <div style={{ position: 'relative' }}>
+          <Search size={18} style={{ 
+            position: 'absolute', 
+            left: '16px', 
+            top: '50%', 
+            transform: 'translateY(-50%)', 
+            color: '#9ca3af' 
+          }} />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search by ingredient, supplier, quantity, cost..."
+            style={{
+              width: '100%',
+              padding: '12px 16px 12px 44px',
+              border: '1px solid #e5e7eb',
+              borderRadius: '8px',
+              fontSize: '14px',
+              minHeight: '48px'
+            }}
+          />
+        </div>
+      </div>
+
       <div style={{
         background: 'white',
         borderRadius: '12px',
@@ -424,9 +450,9 @@ const StockEntries = () => {
           <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
             Loading stock entries...
           </div>
-        ) : stockEntries.length === 0 ? (
+        ) : filteredStockEntries.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
-            No stock entries found. Add your first stock entry!
+            {searchTerm ? 'No stock entries found matching your search.' : 'No stock entries found. Add your first stock entry!'}
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
@@ -443,7 +469,7 @@ const StockEntries = () => {
                 </tr>
               </thead>
               <tbody>
-                {stockEntries.map((entry) => (
+                {filteredStockEntries.map((entry) => (
                   <tr key={entry.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
                     <td style={{ padding: '16px', color: '#6b7280', fontSize: '14px' }}>
                       {formatDate(entry.created_at)}

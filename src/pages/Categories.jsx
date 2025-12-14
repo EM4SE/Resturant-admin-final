@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, AlertCircle, X } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Plus, Edit2, Trash2, AlertCircle, X, Search } from 'lucide-react';
 
 // API Configuration
 const API_BASE_URL = 'http://127.0.0.1:8000';
@@ -21,7 +21,7 @@ const TokenManager = {
       },
     });
     if (response.status === 401) {
-      TokenManager.removeToken();
+      sessionStorage.removeItem('auth_token');
       window.location.href = '/login';
     }
     return response;
@@ -93,12 +93,14 @@ const Categories = () => {
   const [error, setError] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editMode, setEditMode] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  
   const [currentCategory, setCurrentCategory] = useState({
     name: '',
     description: ''
   });
 
-  const fetchCategories = async () => {
+  const fetchCategories = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -115,11 +117,21 @@ const Categories = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchCategories();
-  }, []);
+  }, [fetchCategories]);
+
+  // Filter categories based on search term
+  const filteredCategories = useMemo(() => {
+    if (!searchTerm) return categories;
+    
+    return categories.filter(category => 
+      category.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (category.description && category.description.toLowerCase().includes(searchTerm.toLowerCase()))
+    );
+  }, [categories, searchTerm]);
 
   const handleAddCategory = () => {
     setEditMode(false);
@@ -241,6 +253,39 @@ const Categories = () => {
         </div>
       )}
 
+      {/* Search Bar */}
+      <div style={{
+        background: 'white',
+        borderRadius: '12px',
+        padding: '20px',
+        marginBottom: '24px',
+        border: '1px solid #e5e7eb'
+      }}>
+        <div style={{ position: 'relative' }}>
+          <Search size={18} style={{ 
+            position: 'absolute', 
+            left: '16px', 
+            top: '50%', 
+            transform: 'translateY(-50%)', 
+            color: '#9ca3af' 
+          }} />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search categories by name or description..."
+            style={{
+              width: '100%',
+              padding: '12px 16px 12px 44px',
+              border: '1px solid #e5e7eb',
+              borderRadius: '8px',
+              fontSize: '14px',
+              minHeight: '48px'
+            }}
+          />
+        </div>
+      </div>
+
       <div style={{
         background: 'white',
         borderRadius: '12px',
@@ -252,9 +297,9 @@ const Categories = () => {
           <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
             Loading categories...
           </div>
-        ) : categories.length === 0 ? (
+        ) : filteredCategories.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
-            No categories found. Add your first category!
+            {searchTerm ? 'No categories found matching your search.' : 'No categories found. Add your first category!'}
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
@@ -267,7 +312,7 @@ const Categories = () => {
                 </tr>
               </thead>
               <tbody>
-                {categories.map((category) => (
+                {filteredCategories.map((category) => (
                   <tr key={category.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
                     <td style={{ padding: '16px', fontWeight: '600', color: '#1f2937' }}>
                       {category.name}
@@ -279,7 +324,7 @@ const Categories = () => {
                       <button
                         onClick={() => handleEditCategory(category)}
                         style={{
-                          padding: '6px 12px',
+                          padding: '8px 12px',
                           background: '#dbeafe',
                           color: '#1e40af',
                           border: 'none',
@@ -293,7 +338,7 @@ const Categories = () => {
                       <button
                         onClick={() => handleDeleteCategory(category.id)}
                         style={{
-                          padding: '6px 12px',
+                          padding: '8px 12px',
                           background: '#fee2e2',
                           color: '#991b1b',
                           border: 'none',

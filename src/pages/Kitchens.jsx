@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, AlertCircle, X } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Plus, Edit2, Trash2, AlertCircle, X, Search } from 'lucide-react';
 
 // API Configuration
 const API_BASE_URL = 'http://127.0.0.1:8000';
@@ -21,7 +21,7 @@ const TokenManager = {
       },
     });
     if (response.status === 401) {
-      TokenManager.removeToken();
+      sessionStorage.removeItem('auth_token');
       window.location.href = '/login';
     }
     return response;
@@ -93,14 +93,15 @@ const Kitchens = () => {
   const [error, setError] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editMode, setEditMode] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
   const [currentKitchen, setCurrentKitchen] = useState({
     name: '',
     location: '',
     status: 'active'
   });
 
-  // Fetch Kitchens
-  const fetchKitchens = async () => {
+  // Fetch Kitchens with useCallback
+  const fetchKitchens = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -117,11 +118,23 @@ const Kitchens = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchKitchens();
-  }, []);
+  }, [fetchKitchens]);
+
+  // Filter kitchens based on search term
+  const filteredKitchens = useMemo(() => {
+    if (!searchTerm) return kitchens;
+    
+    const lowercasedSearch = searchTerm.toLowerCase();
+    return kitchens.filter(kitchen => 
+      kitchen.name.toLowerCase().includes(lowercasedSearch) ||
+      kitchen.location.toLowerCase().includes(lowercasedSearch) ||
+      kitchen.status.toLowerCase().includes(lowercasedSearch)
+    );
+  }, [kitchens, searchTerm]);
 
   // Kitchen CRUD Operations
   const handleAddKitchen = () => {
@@ -146,6 +159,17 @@ const Kitchens = () => {
   };
 
   const handleSaveKitchen = async () => {
+    // Validation
+    if (!currentKitchen.name.trim()) {
+      setError('Kitchen name is required');
+      return;
+    }
+
+    if (!currentKitchen.location.trim()) {
+      setError('Location is required');
+      return;
+    }
+
     setLoading(true);
     setError('');
 
@@ -159,8 +183,8 @@ const Kitchens = () => {
       const response = await TokenManager.authenticatedFetch(url, {
         method: method,
         body: JSON.stringify({
-          name: currentKitchen.name,
-          location: currentKitchen.location,
+          name: currentKitchen.name.trim(),
+          location: currentKitchen.location.trim(),
           status: currentKitchen.status
         })
       });
@@ -204,6 +228,12 @@ const Kitchens = () => {
     return status === 'active' 
       ? { bg: '#dcfce7', text: '#166534' }
       : { bg: '#fee2e2', text: '#991b1b' };
+  };
+
+  // Clear error when modal opens/closes
+  const handleModalClose = () => {
+    setShowModal(false);
+    setError('');
   };
 
   return (
@@ -258,6 +288,39 @@ const Kitchens = () => {
         </div>
       )}
 
+      {/* Search Bar */}
+      <div style={{
+        background: 'white',
+        borderRadius: '12px',
+        padding: '20px',
+        marginBottom: '24px',
+        border: '1px solid #e5e7eb'
+      }}>
+        <div style={{ position: 'relative' }}>
+          <Search size={18} style={{ 
+            position: 'absolute', 
+            left: '16px', 
+            top: '50%', 
+            transform: 'translateY(-50%)', 
+            color: '#9ca3af' 
+          }} />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search kitchens by name, location, or status..."
+            style={{
+              width: '100%',
+              padding: '12px 16px 12px 44px',
+              border: '1px solid #e5e7eb',
+              borderRadius: '8px',
+              fontSize: '14px',
+              minHeight: '48px'
+            }}
+          />
+        </div>
+      </div>
+
       <div style={{
         background: 'white',
         borderRadius: '12px',
@@ -269,9 +332,9 @@ const Kitchens = () => {
           <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
             Loading kitchens...
           </div>
-        ) : kitchens.length === 0 ? (
+        ) : filteredKitchens.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
-            No kitchens found. Add your first kitchen!
+            {searchTerm ? 'No kitchens found matching your search.' : 'No kitchens found. Add your first kitchen!'}
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
@@ -285,7 +348,7 @@ const Kitchens = () => {
                 </tr>
               </thead>
               <tbody>
-                {kitchens.map((kitchen) => {
+                {filteredKitchens.map((kitchen) => {
                   const statusColor = getStatusColor(kitchen.status);
                   return (
                     <tr key={kitchen.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
@@ -349,12 +412,12 @@ const Kitchens = () => {
       {/* Kitchen Form Modal */}
       <Modal
         show={showModal}
-        onClose={() => setShowModal(false)}
+        onClose={handleModalClose}
         title={editMode ? 'Edit Kitchen' : 'Add New Kitchen'}
       >
         <div style={{ marginBottom: '16px' }}>
           <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: '600' }}>
-            Kitchen Name
+            Kitchen Name *
           </label>
           <input
             type="text"
@@ -373,7 +436,7 @@ const Kitchens = () => {
 
         <div style={{ marginBottom: '16px' }}>
           <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: '600' }}>
-            Location
+            Location *
           </label>
           <input
             type="text"
@@ -429,7 +492,7 @@ const Kitchens = () => {
             {loading ? 'Saving...' : (editMode ? 'Update' : 'Add') + ' Kitchen'}
           </button>
           <button
-            onClick={() => setShowModal(false)}
+            onClick={handleModalClose}
             style={{
               flex: 1,
               padding: '12px',

@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, AlertCircle, X } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Plus, Edit2, Trash2, AlertCircle, X, Search } from 'lucide-react';
 
 // API Configuration
 const API_BASE_URL = 'http://127.0.0.1:8000';
@@ -21,7 +21,7 @@ const TokenManager = {
       },
     });
     if (response.status === 401) {
-      TokenManager.removeToken();
+      sessionStorage.removeItem('auth_token');
       window.location.href = '/login';
     }
     return response;
@@ -93,6 +93,8 @@ const Ingredients = () => {
   const [error, setError] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editMode, setEditMode] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  
   const [currentIngredient, setCurrentIngredient] = useState({
     name: '',
     quantity: '',
@@ -100,7 +102,7 @@ const Ingredients = () => {
     minimum_stock_level: ''
   });
 
-  const fetchIngredients = async () => {
+  const fetchIngredients = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -117,19 +119,29 @@ const Ingredients = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchIngredients();
-  }, []);
+  }, [fetchIngredients]);
 
-  const handleAddIngredient = () => {
+  // Filter ingredients based on search term
+  const filteredIngredients = useMemo(() => {
+    if (!searchTerm) return ingredients;
+    
+    return ingredients.filter(ingredient => 
+      ingredient.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      ingredient.unit.toLowerCase().includes(searchTerm.toLowerCase())
+    );
+  }, [ingredients, searchTerm]);
+
+  const handleAddIngredient = useCallback(() => {
     setEditMode(false);
     setCurrentIngredient({ name: '', quantity: '', unit: '', minimum_stock_level: '' });
     setShowModal(true);
-  };
+  }, []);
 
-  const handleEditIngredient = (ingredient) => {
+  const handleEditIngredient = useCallback((ingredient) => {
     setEditMode(true);
     setCurrentIngredient({
       id: ingredient.id,
@@ -139,9 +151,9 @@ const Ingredients = () => {
       minimum_stock_level: ingredient.minimum_stock_level
     });
     setShowModal(true);
-  };
+  }, []);
 
-  const handleSaveIngredient = async () => {
+  const handleSaveIngredient = useCallback(async () => {
     setLoading(true);
     setError('');
 
@@ -176,9 +188,9 @@ const Ingredients = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentIngredient, editMode, fetchIngredients]);
 
-  const handleDeleteIngredient = async (id) => {
+  const handleDeleteIngredient = useCallback(async (id) => {
     if (!window.confirm('Are you sure you want to delete this ingredient?')) return;
 
     try {
@@ -195,14 +207,24 @@ const Ingredients = () => {
     } catch (err) {
       alert('Error deleting ingredient: ' + err.message);
     }
-  };
+  }, [fetchIngredients]);
 
-  const getStockStatus = (quantity, minLevel) => {
+  const getStockStatus = useCallback((quantity, minLevel) => {
     if (quantity <= minLevel) {
       return { bg: '#fee2e2', text: '#991b1b', label: 'Low Stock' };
     }
     return { bg: '#dcfce7', text: '#166534', label: 'In Stock' };
-  };
+  }, []);
+
+  // Statistics
+  const stats = useMemo(() => {
+    const totalIngredients = ingredients.length;
+    const lowStockIngredients = ingredients.filter(ing => 
+      ing.quantity <= ing.minimum_stock_level
+    ).length;
+    
+    return { totalIngredients, lowStockIngredients };
+  }, [ingredients]);
 
   return (
     <div>
@@ -254,6 +276,72 @@ const Ingredients = () => {
         </div>
       )}
 
+      {/* Search Bar */}
+      <div style={{
+        background: 'white',
+        borderRadius: '12px',
+        padding: '20px',
+        marginBottom: '24px',
+        border: '1px solid #e5e7eb'
+      }}>
+        <div style={{ position: 'relative' }}>
+          <Search size={18} style={{ 
+            position: 'absolute', 
+            left: '16px', 
+            top: '50%', 
+            transform: 'translateY(-50%)', 
+            color: '#9ca3af' 
+          }} />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search ingredients by name or unit..."
+            style={{
+              width: '100%',
+              padding: '12px 16px 12px 44px',
+              border: '1px solid #e5e7eb',
+              borderRadius: '8px',
+              fontSize: '14px',
+              minHeight: '48px'
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Quick Stats */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+        gap: '16px',
+        marginBottom: '24px'
+      }}>
+        <div style={{
+          background: 'white',
+          padding: '20px',
+          borderRadius: '12px',
+          border: '1px solid #e5e7eb',
+          textAlign: 'center'
+        }}>
+          <div style={{ fontSize: '24px', fontWeight: '700', color: '#1f2937' }}>
+            {stats.totalIngredients}
+          </div>
+          <div style={{ fontSize: '14px', color: '#6b7280' }}>Total Ingredients</div>
+        </div>
+        <div style={{
+          background: 'white',
+          padding: '20px',
+          borderRadius: '12px',
+          border: '1px solid #e5e7eb',
+          textAlign: 'center'
+        }}>
+          <div style={{ fontSize: '24px', fontWeight: '700', color: stats.lowStockIngredients > 0 ? '#dc2626' : '#059669' }}>
+            {stats.lowStockIngredients}
+          </div>
+          <div style={{ fontSize: '14px', color: '#6b7280' }}>Low Stock Items</div>
+        </div>
+      </div>
+
       <div style={{
         background: 'white',
         borderRadius: '12px',
@@ -265,9 +353,9 @@ const Ingredients = () => {
           <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
             Loading ingredients...
           </div>
-        ) : ingredients.length === 0 ? (
+        ) : filteredIngredients.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
-            No ingredients found. Add your first ingredient!
+            {searchTerm ? 'No ingredients found matching your search.' : 'No ingredients found. Add your first ingredient!'}
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
@@ -283,7 +371,7 @@ const Ingredients = () => {
                 </tr>
               </thead>
               <tbody>
-                {ingredients.map((ingredient) => {
+                {filteredIngredients.map((ingredient) => {
                   const stockStatus = getStockStatus(ingredient.quantity, ingredient.minimum_stock_level);
                   return (
                     <tr key={ingredient.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
